@@ -24,22 +24,20 @@ function preprocess(c::Markdown.Link)
         preprocess(t)
     end |> join
 end
-translate!(c) = c
-function translate!(md::Markdown.MD)
+translate!(c, translate_text) = c
+function translate!(md::Markdown.MD, translate_text)
     for c in md.content
-        translate!(c)
+        translate!(c, translate_text)
     end
     md
 end
-translate!(c::Markdown.Code) = c
-translate!(c::Markdown.Header{n}) where {n} = c
-function translate!(p::Markdown.Paragraph)
+function translate!(p::Markdown.Paragraph, translate_text)
     pnew = map(p.content) do c
         preprocess(c)
     end
 
     t = join(pnew)
-    t = LocalisedLiterals.translate(DEFAULT_LANG[], t)
+    t = translate_text(t)
     # for instance "```x```" => "\n```x```\n"
     ts = split(replace(t, r"```\s*(.*?)\s*```"m => s"\n```\1```\n"), "\n")
     ts = filter(ts) do t
@@ -48,20 +46,22 @@ function translate!(p::Markdown.Paragraph)
     p.content = Markdown.Paragraph(tocode.(ts)).content
 end
 
-# Translate
-translate!(s::String) = LocalisedLiterals.translate(DEFAULT_LANG[], s)
-function translate!(li::Markdown.List)
+function translate!(li::Markdown.List, translate_text)
     for iter in li.items
         for i in iter
-            translate!(i)
+            translate!(i, translate_text)
         end
     end
 end
 
 
-function translate_with_googletrans(md::Markdown.MD, lang)
-    translate!(md)
-    md
+function translate_with_googletrans(md::Markdown.MD, lang, translator = LocalisedLiterals.translate)
+    name = String(lang)
+    code = haskey(ALL_LANGUAGES_DICT, name) ? only(ALL_LANGUAGES_DICT[name]) : name
+    # Docs caches the original Markdown. Translate only a private copy of
+    # its contents so reverting or switching languages keeps the source.
+    result = Markdown.MD(deepcopy(md.content), copy(md.meta))
+    translate!(result, text -> translator(code, text))
 end
 
 function switchlang!(lang::Union{String,Symbol})
